@@ -1,0 +1,17 @@
+{
+  "contractId": "CACOOQDXYS5KW42CEPV4UAYGGBXCJW5RX5UOJ7THDDFV5GIHJR2M56DW",
+  "wasmHashHex": "eab2681b621a2239ddfe7488ddc9830ecc99f1f94ee2d28447420eb66ef54d24",
+  "wasmSizeKb": "18.68",
+  "uploadTxHash": "d4066d50a5f86a2131100651c37beccb22a1bf7d5f013775432c8e30307e559d",
+  "createTxHash": "076e0473fccf746f9512242c9f977f2ce218f5eee4ba27cf7832b4102e0a522b",
+  "network": "Stellar Testnet",
+  "tokenAddress": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+  "explorerUrl": "https://stellar.expert/explorer/testnet/contract/CACOOQDXYS5KW42CEPV4UAYGGBXCJW5RX5UOJ7THDDFV5GIHJR2M56DW",
+  "verifiedTxs": {
+    "createRootTx": "87ee3bf5993800ced589fdcc3b08fc1f93b253350eeead1954b75047a2c19760",
+    "delegateSubAgentTx": "96f10b171b24b14cd5a24cb83119e319674c951c551398ae86ba809725e6a7e8",
+    "childSpendTx": "1907be4849286220fac1dbb8e9a7f71b08f36d880021fc2d604725530c211275",
+    "freezeSubtreeTx": "728cf1815bda4e5bc3f463d9871faf3cd47017a4ffd0a6da4fba26da7371f10a",
+    "frozenCheckError": "HostError: Error(Contract, #7)"
+  }
+}

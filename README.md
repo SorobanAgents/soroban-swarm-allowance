@@ -29,6 +29,10 @@ cargo build --target wasm32v1-none --release
 
 5/5 Soroban Rust unit & invariant tests passing (`soroban-sdk v27.0.2`).
 
+## Community & Support
+
+- **Discord (`Sparky SorobanAgents`):** [https://discord.gg/NJKWyQ97AV](https://discord.gg/NJKWyQ97AV) (`#swarm-allowance`, `#wave-issues`, `#dev-help`)
+
 ## License
 
 MIT — SparkyPunk (`SorobanAgents`)

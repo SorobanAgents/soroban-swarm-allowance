@@ -138,3 +138,63 @@ fn test_parent_expiry_halts_descendant_spend() {
     env.ledger().set_timestamp(501);
     client.spend_delegated(&child_a, &dest, &10_000_000);
 }
+
+#[test]
+fn test_unfreeze_subtree_recovers_descendant_and_increments_epoch() {
+    let env = Env::default();
+    let (client, token_addr, owner, root, child_a, _, grandchild_a1, dest) = setup_swarm(&env);
+    let token_client = token::Client::new(&env, &token_addr);
+
+    client.create_root_vault(&owner, &root, &token_addr, &1_000_000_000, &10_000);
+    client.delegate_sub_agent(&root, &child_a, &400_000_000, &8_000);
+    client.delegate_sub_agent(&child_a, &grandchild_a1, &150_000_000, &8_000);
+
+    client.freeze_subtree(&owner, &child_a);
+    assert!(client.get_node(&child_a).unwrap().frozen);
+    assert!(client.try_spend_delegated(&grandchild_a1, &dest, &10_000_000).is_err());
+
+    // Parent (root) unfreezes child_a -> epoch bumps to 1 and grandchild can spend again
+    let epoch = client.unfreeze_subtree(&root, &child_a);
+    assert_eq!(epoch, 1);
+    assert_eq!(client.get_node_epoch(&child_a), 1);
+    assert!(!client.get_node(&child_a).unwrap().frozen);
+
+    client.spend_delegated(&grandchild_a1, &dest, &25_000_000);
+    assert_eq!(token_client.balance(&dest), 25_000_000);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #3)")]
+fn test_sibling_branch_cannot_unfreeze_unrelated_subtree() {
+    let env = Env::default();
+    let (client, token_addr, owner, root, child_a, child_b, _, _) = setup_swarm(&env);
+
+    client.create_root_vault(&owner, &root, &token_addr, &1_000_000_000, &10_000);
+    client.delegate_sub_agent(&root, &child_a, &300_000_000, &8_000);
+    client.delegate_sub_agent(&root, &child_b, &300_000_000, &8_000);
+
+    client.freeze_subtree(&owner, &child_a);
+    // Unrelated sibling child_b must fail with Error::Unauthorized (#3)
+    client.unfreeze_subtree(&child_b, &child_a);
+}
+
+#[test]
+fn test_reset_epoch_clears_spent_counter_and_bumps_epoch() {
+    let env = Env::default();
+    let (client, token_addr, owner, root, child_a, _, _, dest) = setup_swarm(&env);
+
+    client.create_root_vault(&owner, &root, &token_addr, &1_000_000_000, &10_000);
+    client.delegate_sub_agent(&root, &child_a, &100_000_000, &8_000);
+
+    client.spend_delegated(&child_a, &dest, &80_000_000);
+    assert_eq!(client.get_node(&child_a).unwrap().spent_stroops, 80_000_000);
+
+    let new_epoch = client.reset_epoch(&owner, &child_a);
+    assert_eq!(new_epoch, 1);
+    assert_eq!(client.get_node_epoch(&child_a), 1);
+    assert_eq!(client.get_node(&child_a).unwrap().spent_stroops, 0);
+
+    // Child A can spend again under the refreshed epoch budget
+    client.spend_delegated(&child_a, &dest, &50_000_000);
+    assert_eq!(client.get_node(&child_a).unwrap().spent_stroops, 50_000_000);
+}

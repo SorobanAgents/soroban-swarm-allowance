@@ -13,6 +13,10 @@ contractmeta!(key = "author", val = "SparkyPunk <sparkysolutions10@gmail.com>");
 /// Maximum delegation hierarchy depth to bound gas deterministically on Soroban.
 pub const MAX_DELEGATION_DEPTH: u32 = 8;
 
+/// Persistent storage TTL threshold (~1 day at ~5s/ledger) and extension (~30 days).
+pub const NODE_TTL_THRESHOLD: u32 = 17_280;
+pub const NODE_TTL_EXTEND_TO: u32 = 518_400;
+
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
 #[repr(u32)]
@@ -153,6 +157,9 @@ impl SwarmAllowanceContract {
         };
 
         env.storage().persistent().set(&key, &root_node);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, NODE_TTL_THRESHOLD, NODE_TTL_EXTEND_TO);
         env.events().publish(
             (SWARM_EVENT, symbol_short!("root")),
             (owner, root_agent, max_stroops),
@@ -221,6 +228,9 @@ impl SwarmAllowanceContract {
             .checked_add(sub_max_stroops)
             .ok_or(Error::CapExceeded)?;
         env.storage().persistent().set(&parent_key, &parent);
+        env.storage()
+            .persistent()
+            .extend_ttl(&parent_key, NODE_TTL_THRESHOLD, NODE_TTL_EXTEND_TO);
 
         let child_node = AgentNode {
             agent: child_agent.clone(),
@@ -235,6 +245,9 @@ impl SwarmAllowanceContract {
             frozen: false,
         };
         env.storage().persistent().set(&child_key, &child_node);
+        env.storage()
+            .persistent()
+            .extend_ttl(&child_key, NODE_TTL_THRESHOLD, NODE_TTL_EXTEND_TO);
 
         env.events().publish(
             (SWARM_EVENT, symbol_short!("delegate")),
@@ -284,6 +297,9 @@ impl SwarmAllowanceContract {
             .checked_add(amount)
             .ok_or(Error::CapExceeded)?;
         env.storage().persistent().set(&key, &node);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, NODE_TTL_THRESHOLD, NODE_TTL_EXTEND_TO);
 
         let token_client = token::Client::new(&env, &node.token);
         let spender = env.current_contract_address();

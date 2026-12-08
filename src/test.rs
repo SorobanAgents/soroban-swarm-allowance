@@ -138,3 +138,29 @@ fn test_parent_expiry_halts_descendant_spend() {
     env.ledger().set_timestamp(501);
     client.spend_delegated(&child_a, &dest, &10_000_000);
 }
+
+#[test]
+fn test_persistent_ttl_extended_across_ledger_bumps() {
+    let env = Env::default();
+    let (client, token_addr, owner, root, child_a, _, _, dest) = setup_swarm(&env);
+
+    client.create_root_vault(&owner, &root, &token_addr, &500_000_000, &100_000);
+
+    // Advance ledger sequence well beyond default persistent TTL (~17_280)
+    env.ledger().with_mut(|li| {
+        li.sequence_number += 20_000;
+        li.timestamp += 1_000;
+    });
+    assert!(client.get_node(&root).is_some());
+
+    client.delegate_sub_agent(&root, &child_a, &200_000_000, &90_000);
+
+    // Advance ledger sequence again and verify child & root remain live and spendable
+    env.ledger().with_mut(|li| {
+        li.sequence_number += 25_000;
+        li.timestamp += 1_000;
+    });
+    assert!(client.get_node(&child_a).is_some());
+    client.spend_delegated(&child_a, &dest, &50_000_000);
+    assert_eq!(client.get_node(&child_a).unwrap().spent_stroops, 50_000_000);
+}

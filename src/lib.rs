@@ -1,7 +1,7 @@
 #![no_std]
 use soroban_sdk::{
-    contract, contracterror, contractimpl, contractmeta, contracttype, symbol_short, token,
-    Address, Env, Symbol,
+    contract, contracterror, contractevent, contractimpl, contractmeta, contracttype, symbol_short,
+    token, Address, Env, Symbol,
 };
 
 contractmeta!(
@@ -46,7 +46,28 @@ pub struct AgentNode {
 
 #[contracttype]
 pub enum DataKey {
-    Node(Address), // keyed by agent Address
+    Node(Address),      // keyed by agent Address
+    NodeEpoch(Address), // monotonic epoch counter per agent Address
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SubtreeUnfrozen {
+    #[topic]
+    pub caller: Address,
+    #[topic]
+    pub target_agent: Address,
+    pub epoch: u64,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct EpochReset {
+    #[topic]
+    pub caller: Address,
+    #[topic]
+    pub target_agent: Address,
+    pub new_epoch: u64,
 }
 
 const SWARM_EVENT: Symbol = symbol_short!("swarm");
@@ -314,6 +335,88 @@ impl SwarmAllowanceContract {
         env.events()
             .publish((SWARM_EVENT, symbol_short!("freeze")), (caller, target_agent));
         Ok(())
+    }
+
+    /// Unfreeze a previously frozen agent subtree and increment its recovery epoch counter.
+    /// Callable strictly by `root_owner` or an ancestor of `target_agent` (unrelated sibling branches are rejected).
+    pub fn unfreeze_subtree(
+        env: Env,
+        caller: Address,
+        target_agent: Address,
+    ) -> Result<u64, Error> {
+        caller.require_auth();
+
+        let key = DataKey::Node(target_agent.clone());
+        let mut node: AgentNode = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .ok_or(Error::NodeNotFound)?;
+
+        Self::assert_owner_or_ancestor(&env, &caller, &node)?;
+
+        node.frozen = false;
+        env.storage().persistent().set(&key, &node);
+
+        let epoch_key = DataKey::NodeEpoch(target_agent.clone());
+        let next_epoch = env
+            .storage()
+            .persistent()
+            .get::<DataKey, u64>(&epoch_key)
+            .unwrap_or(0)
+            .saturating_add(1);
+        env.storage().persistent().set(&epoch_key, &next_epoch);
+
+        SubtreeUnfrozen {
+            caller,
+            target_agent,
+            epoch: next_epoch,
+        }
+        .publish(&env);
+        Ok(next_epoch)
+    }
+
+    /// Reset a target agent's spent counter for a new allowance epoch and increment its epoch counter.
+    /// Callable strictly by `root_owner` or an ancestor of `target_agent`.
+    pub fn reset_epoch(env: Env, caller: Address, target_agent: Address) -> Result<u64, Error> {
+        caller.require_auth();
+
+        let key = DataKey::Node(target_agent.clone());
+        let mut node: AgentNode = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .ok_or(Error::NodeNotFound)?;
+
+        Self::assert_owner_or_ancestor(&env, &caller, &node)?;
+
+        node.spent_stroops = 0;
+        env.storage().persistent().set(&key, &node);
+
+        let epoch_key = DataKey::NodeEpoch(target_agent.clone());
+        let new_epoch = env
+            .storage()
+            .persistent()
+            .get::<DataKey, u64>(&epoch_key)
+            .unwrap_or(0)
+            .saturating_add(1);
+        env.storage().persistent().set(&epoch_key, &new_epoch);
+
+        EpochReset {
+            caller,
+            target_agent,
+            new_epoch,
+        }
+        .publish(&env);
+        Ok(new_epoch)
+    }
+
+    /// Fetch the current recovery/reset epoch counter for an agent node.
+    pub fn get_node_epoch(env: Env, agent: Address) -> u64 {
+        env.storage()
+            .persistent()
+            .get(&DataKey::NodeEpoch(agent))
+            .unwrap_or(0)
     }
 
     /// Fetch node allocation, spent/delegated state, depth, and freeze flag.

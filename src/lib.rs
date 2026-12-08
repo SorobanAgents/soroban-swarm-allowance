@@ -1,7 +1,7 @@
 #![no_std]
 use soroban_sdk::{
-    contract, contracterror, contractimpl, contractmeta, contracttype, symbol_short, token,
-    Address, Env, Symbol,
+    contract, contracterror, contractevent, contractimpl, contractmeta, contracttype, token,
+    Address, Env,
 };
 
 contractmeta!(
@@ -49,7 +49,44 @@ pub enum DataKey {
     Node(Address), // keyed by agent Address
 }
 
-const SWARM_EVENT: Symbol = symbol_short!("swarm");
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RootVaultCreated {
+    #[topic]
+    pub owner: Address,
+    #[topic]
+    pub root_agent: Address,
+    pub max_stroops: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SubAgentDelegated {
+    #[topic]
+    pub parent_agent: Address,
+    #[topic]
+    pub child_agent: Address,
+    pub sub_max_stroops: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DelegatedSpend {
+    #[topic]
+    pub agent: Address,
+    #[topic]
+    pub destination: Address,
+    pub amount: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SubtreeFrozen {
+    #[topic]
+    pub caller: Address,
+    #[topic]
+    pub target_agent: Address,
+}
 
 #[contract]
 pub struct SwarmAllowanceContract;
@@ -153,10 +190,12 @@ impl SwarmAllowanceContract {
         };
 
         env.storage().persistent().set(&key, &root_node);
-        env.events().publish(
-            (SWARM_EVENT, symbol_short!("root")),
-            (owner, root_agent, max_stroops),
-        );
+        RootVaultCreated {
+            owner,
+            root_agent,
+            max_stroops,
+        }
+        .publish(&env);
         Ok(())
     }
 
@@ -236,10 +275,12 @@ impl SwarmAllowanceContract {
         };
         env.storage().persistent().set(&child_key, &child_node);
 
-        env.events().publish(
-            (SWARM_EVENT, symbol_short!("delegate")),
-            (parent_agent, child_agent, sub_max_stroops),
-        );
+        SubAgentDelegated {
+            parent_agent,
+            child_agent,
+            sub_max_stroops,
+        }
+        .publish(&env);
         Ok(())
     }
 
@@ -289,8 +330,12 @@ impl SwarmAllowanceContract {
         let spender = env.current_contract_address();
         token_client.transfer_from(&spender, &node.root_owner, &destination, &amount);
 
-        env.events()
-            .publish((SWARM_EVENT, symbol_short!("spend")), (agent, destination, amount));
+        DelegatedSpend {
+            agent,
+            destination,
+            amount,
+        }
+        .publish(&env);
         Ok(())
     }
 
@@ -311,8 +356,11 @@ impl SwarmAllowanceContract {
         node.frozen = true;
         env.storage().persistent().set(&key, &node);
 
-        env.events()
-            .publish((SWARM_EVENT, symbol_short!("freeze")), (caller, target_agent));
+        SubtreeFrozen {
+            caller,
+            target_agent,
+        }
+        .publish(&env);
         Ok(())
     }
 

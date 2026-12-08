@@ -316,6 +316,73 @@ impl SwarmAllowanceContract {
         Ok(())
     }
 
+    /// Reclaim unused budget (`max_stroops - spent_stroops`) from a child sub-agent back to its
+    /// direct parent's available capacity. Authorized by `root_owner` or the direct `parent`.
+    /// Requires `child.delegated_stroops == 0`, unless the child is already frozen or expired.
+    /// Freezes the child and clamps `max_stroops = spent_stroops` to prevent any future double-spend.
+    pub fn reclaim_unused_sub_allowance(
+        env: Env,
+        caller: Address,
+        child_agent: Address,
+    ) -> Result<i128, Error> {
+        caller.require_auth();
+
+        let child_key = DataKey::Node(child_agent.clone());
+        let mut child: AgentNode = env
+            .storage()
+            .persistent()
+            .get(&child_key)
+            .ok_or(Error::NodeNotFound)?;
+
+        let parent_addr = child.parent.clone().ok_or(Error::Unauthorized)?;
+        if caller != child.root_owner && caller != parent_addr {
+            return Err(Error::Unauthorized);
+        }
+
+        let now = env.ledger().timestamp();
+        let inactive = child.frozen || now > child.valid_until;
+        if child.delegated_stroops > 0 && !inactive {
+            return Err(Error::CapExceeded);
+        }
+
+        let committed = child
+            .spent_stroops
+            .checked_add(child.delegated_stroops)
+            .ok_or(Error::CapExceeded)?;
+        let unused = child
+            .max_stroops
+            .checked_sub(committed)
+            .ok_or(Error::CapExceeded)?;
+        if unused <= 0 {
+            child.frozen = true;
+            env.storage().persistent().set(&child_key, &child);
+            return Ok(0);
+        }
+
+        let parent_key = DataKey::Node(parent_addr.clone());
+        let mut parent: AgentNode = env
+            .storage()
+            .persistent()
+            .get(&parent_key)
+            .ok_or(Error::NodeNotFound)?;
+
+        parent.delegated_stroops = parent
+            .delegated_stroops
+            .checked_sub(unused)
+            .ok_or(Error::CapExceeded)?;
+        child.max_stroops = committed;
+        child.frozen = true;
+
+        env.storage().persistent().set(&parent_key, &parent);
+        env.storage().persistent().set(&child_key, &child);
+
+        env.events().publish(
+            (SWARM_EVENT, symbol_short!("reclaim")),
+            (caller, parent_addr, child_agent, unused),
+        );
+        Ok(unused)
+    }
+
     /// Fetch node allocation, spent/delegated state, depth, and freeze flag.
     pub fn get_node(env: Env, agent: Address) -> Option<AgentNode> {
         env.storage().persistent().get(&DataKey::Node(agent))

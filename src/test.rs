@@ -2,7 +2,7 @@
 
 use super::*;
 use soroban_sdk::{
-    testutils::{Address as _, Ledger},
+    testutils::{Address as _, Events, Ledger},
     token, Address, Env,
 };
 
@@ -137,4 +137,22 @@ fn test_parent_expiry_halts_descendant_spend() {
 
     env.ledger().set_timestamp(501);
     client.spend_delegated(&child_a, &dest, &10_000_000);
+}
+
+#[test]
+fn test_contractevents_emitted_across_swarm_lifecycle() {
+    let env = Env::default();
+    let (client, token_addr, owner, root, child_a, _, _, dest) = setup_swarm(&env);
+
+    client.create_root_vault(&owner, &root, &token_addr, &1_000_000_000, &10_000);
+    assert!(!env.events().all().events().is_empty());
+
+    client.delegate_sub_agent(&root, &child_a, &300_000_000, &8_000);
+    assert!(!env.events().all().events().is_empty());
+
+    client.spend_delegated(&child_a, &dest, &50_000_000);
+    assert!(!env.events().all().events().is_empty());
+
+    client.freeze_subtree(&owner, &child_a);
+    assert!(!env.events().all().events().is_empty());
 }

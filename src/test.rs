@@ -138,3 +138,75 @@ fn test_parent_expiry_halts_descendant_spend() {
     env.ledger().set_timestamp(501);
     client.spend_delegated(&child_a, &dest, &10_000_000);
 }
+
+#[test]
+fn test_freeze_subtree_rejects_unrelated_and_sibling_callers() {
+    let env = Env::default();
+    let (client, token_addr, owner, root, child_a, child_b, _, _) = setup_swarm(&env);
+    let outsider = Address::generate(&env);
+
+    client.create_root_vault(&owner, &root, &token_addr, &1_000_000_000, &10_000);
+    client.delegate_sub_agent(&root, &child_a, &300_000_000, &8_000);
+    client.delegate_sub_agent(&root, &child_b, &300_000_000, &8_000);
+
+    // Unrelated address cannot freeze child_a
+    let res_outsider = client.try_freeze_subtree(&outsider, &child_a);
+    assert_eq!(res_outsider, Err(Ok(Error::Unauthorized)));
+
+    // Sibling branch cannot freeze child_a
+    let res_sibling = client.try_freeze_subtree(&child_b, &child_a);
+    assert_eq!(res_sibling, Err(Ok(Error::Unauthorized)));
+
+    assert!(!client.get_node(&child_a).unwrap().frozen);
+}
+
+#[test]
+fn test_delegate_sub_agent_enforces_max_delegation_depth() {
+    let env = Env::default();
+    let (client, token_addr, owner, root, _, _, _, _) = setup_swarm(&env);
+
+    // Root is depth 0; delegate chain up to depth MAX_DELEGATION_DEPTH - 1 (depth 7)
+    client.create_root_vault(&owner, &root, &token_addr, &1_000_000_000, &10_000);
+    let mut current_parent = root;
+    for expected_depth in 1..MAX_DELEGATION_DEPTH {
+        let next_child = Address::generate(&env);
+        client.delegate_sub_agent(&current_parent, &next_child, &100_000_000, &9_000);
+        assert_eq!(client.get_node(&next_child).unwrap().depth, expected_depth);
+        current_parent = next_child;
+    }
+
+    // Attempting to delegate to depth == MAX_DELEGATION_DEPTH (8) must fail with MaxDepthExceeded (#9)
+    let too_deep = Address::generate(&env);
+    let res = client.try_delegate_sub_agent(&current_parent, &too_deep, &50_000_000, &9_000);
+    assert_eq!(res, Err(Ok(Error::MaxDepthExceeded)));
+    assert!(client.get_node(&too_deep).is_none());
+}
+
+#[test]
+fn test_create_root_vault_and_spend_delegated_reject_non_positive_amounts() {
+    let env = Env::default();
+    let (client, token_addr, owner, root, _, _, _, dest) = setup_swarm(&env);
+
+    // create_root_vault rejects 0 and negative amounts with InvalidAmount (#4)
+    assert_eq!(
+        client.try_create_root_vault(&owner, &root, &token_addr, &0, &10_000),
+        Err(Ok(Error::InvalidAmount))
+    );
+    assert_eq!(
+        client.try_create_root_vault(&owner, &root, &token_addr, &-100, &10_000),
+        Err(Ok(Error::InvalidAmount))
+    );
+
+    // Valid root vault
+    client.create_root_vault(&owner, &root, &token_addr, &500_000_000, &10_000);
+
+    // spend_delegated rejects 0 and negative amounts with InvalidAmount (#4)
+    assert_eq!(
+        client.try_spend_delegated(&root, &dest, &0),
+        Err(Ok(Error::InvalidAmount))
+    );
+    assert_eq!(
+        client.try_spend_delegated(&root, &dest, &-1),
+        Err(Ok(Error::InvalidAmount))
+    );
+}
